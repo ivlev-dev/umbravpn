@@ -1,0 +1,32 @@
+# Конфигурация cargo-deny (формат cargo-deny 0.22).
+
+[advisories]
+# Список оставлен для точечных исключений advisory.
+ignore = [
+    # Затрагивает только AVX-512 backend curve25519-dalek, который проект не
+    # включает; версия закреплена через x25519-dalek 2.0.1.
+    "RUSTSEC-2026-0620",
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-1-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "ISC",
+]
+confidence-threshold = 0.8
+
+[bans]
+# Дубликаты (syn, windows-sys) не схлопываются без мажорных обновлений, поэтому только warn.
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

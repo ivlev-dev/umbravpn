@@ -1,0 +1,44 @@
+[package]
+name = "umbravpn"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "UmbraVPN protocol library: Noise IK, obfuscation, FEC and TUN/UDP transport"
+repository = "https://github.com/ivlev-dev/umbravpn"
+readme = "README.md"
+keywords = ["vpn", "wireguard", "noise", "fec", "networking"]
+categories = ["network-programming", "cryptography"]
+
+[features]
+default = ["aes-ring", "ring-chacha"]
+aes-ring = ["dep:ring"]
+ring-chacha = ["dep:ring"]
+soft-aes = ["dep:aes-gcm"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+aes-gcm = { version = "0.10", optional = true }
+arc-swap = "1"
+blake2 = "0.10"
+chacha20 = "0.9"
+chacha20poly1305 = "0.10"
+libc = "0.2"
+log = "0.4"
+parking_lot = "0.12"
+rand_core = { version = "0.6", features = ["getrandom"] }
+ring = { version = "0.17", optional = true }
+rustix = { version = "1", features = ["fs"] }
+subtle = "2"
+thiserror = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+zeroize = { version = "1", features = ["zeroize_derive"] }
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "hotpath"
+harness = false
