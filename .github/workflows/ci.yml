@@ -35,6 +35,21 @@ jobs:
       - run: cargo check --all-targets --locked
       - run: cargo check --all-targets --locked --features parallel
 
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-arm64
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --locked --features parallel -- -D warnings
+      - run: cargo test --all-targets --locked
+      - run: cargo test --all-targets --locked --features parallel
+
   features:
     runs-on: ubuntu-latest
     strategy:
