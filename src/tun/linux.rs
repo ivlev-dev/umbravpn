@@ -60,6 +60,7 @@ impl IfReq {
         Ok(ifreq)
     }
 
+    #[allow(clippy::unnecessary_cast)]
     fn name_string(&self) -> io::Result<String> {
         let bytes: Vec<u8> = self
             .name
