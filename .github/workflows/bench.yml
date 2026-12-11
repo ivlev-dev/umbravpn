@@ -36,7 +36,7 @@ jobs:
       - name: Бенчмарки (фича parallel)
         env:
           CRITERION_HOME: target/criterion-parallel
-        run: cargo bench --bench hotpath --locked --features parallel -- --warm-up-time 1 --measurement-time 3 --sample-size 10
+        run: cargo bench --bench hotpath --locked --features parallel -- --warm-up-time 1 --measurement-time 3 --sample-size 10 parallel_seal
 
       - name: Сводка
         run: |
@@ -81,7 +81,7 @@ jobs:
       - name: Бенчмарки (фича parallel)
         env:
           CRITERION_HOME: target/criterion-parallel
-        run: cargo bench --bench hotpath --locked --features parallel -- --warm-up-time 1 --measurement-time 3 --sample-size 10
+        run: cargo bench --bench hotpath --locked --features parallel -- --warm-up-time 1 --measurement-time 3 --sample-size 10 parallel_seal
 
       - name: Сводка
         run: |
