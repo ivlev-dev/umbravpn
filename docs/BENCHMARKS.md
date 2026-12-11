@@ -50,6 +50,65 @@ cargo bench --bench hotpath --locked -- \
 быстрее AES-256-GCM, поэтому остаётся алгоритмом по умолчанию. AES имеет
 смысл только на процессорах с AES-NI или ARMv8 Crypto Extensions.
 
+### Выбор шифра по CPU
+
+`Cipher::preferred()` возвращает AES-256-GCM только при включённом
+ring-бэкенде и наличии AES-инструкций: AES-NI + PCLMULQDQ на x86/x86_64,
+AES + PMULL на aarch64. На armv7 и других CPU без AES-инструкций
+возвращается ChaCha20-Poly1305. Дефолт `Cipher::default()` не меняется:
+это ChaCha ради совместимости с WireGuard и AmneziaWG.
+
+| Платформа | AES-256-GCM, 1420 Б | ChaCha20-Poly1305, 1420 Б | `preferred()` |
+|---|---:|---:|---|
+| armv7 (стенд) | 55.2 µs (~24.5 MiB/s) | 13.9 µs (~97.5 MiB/s) | ChaCha |
+| amd64 с AES-NI | 0.44 µs (~3.1 GiB/s) | 1.28 µs (~1.1 GiB/s) | AES |
+| arm64 с AES+PMULL | проверяется в CI | проверяется в CI | AES |
+
+На amd64 и arm64 AES быстрее ChaCha, на armv7 — наоборот. Поэтому выбор
+шифра по CPU выгоден на обеих сторонах и не меняет wire-формат: оба
+алгоритма используют один 32-байтный ключ, 96-битный nonce и 16-байтный тег.
+
+### Параллельный батчевый AEAD
+
+Фича `parallel` добавляет `Aead::seal_batch` и `Aead::open_batch`: пакеты
+независимы, поэтому батч разбивается на `chunks_mut` и обрабатывается
+scoped-потоками. Пул потоков не создаётся, потоки живут внутри вызова.
+
+Параллелизм включается только там, где он окупается:
+
+- не менее 32 пакетов;
+- AES-256-GCM без аппаратного ускорения — от 32 КиБ;
+- ChaCha20-Poly1305 только на 32-битном ARM — от 256 КиБ;
+- на amd64/arm64, а также при аппаратном AES батч остаётся последовательным.
+
+Замер на armv7, батч 64 × 1420 Б (около 89 КиБ):
+
+| Алгоритм | Последовательно | Параллельно | Ускорение |
+|---|---:|---:|---:|
+| AES-256-GCM | 3.59 мс (~24.1 MiB/s) | 1.61 мс (~53.9 MiB/s) | **2.23x** |
+| ChaCha20-Poly1305 | 918 µs (~94.3 MiB/s) | 935 µs | 1.0x (ниже порога) |
+
+Создание и join четырёх потоков на стенде стоит около 600 µs, поэтому
+ChaCha, которая уже векторизована NEON, на батче 64 пакета не ускоряется.
+Порог 256 КиБ включается только на больших батчах, где затраты на потоки
+амортизируются. На amd64 параллельный путь для этих же батчей не
+запускается по политике, то есть даже с включённой фичей регрессии нет.
+
+### GHASH на armv7
+
+Отдельный spike [`spikes/ghash-armv7`](../spikes/ghash-armv7) сравнивает
+4-битную таблицу, constant-time Karatsuba и NEON-вариант GHASH. На 1420 Б
+NEON даёт 43.4 MiB/s против 30.7 MiB/s у таблицы и 17.2 MiB/s у Karatsuba.
+Однако ring на armv7 уже использует NEON-GHASH (`gcm/neon.rs` и
+`ghash-armv4-linux32.S`), а потолок AES-256-CTR на стенде — 39 МБ/с против
+25 МБ/с у ring GCM. Даже бесплатный GHASH даёт не более 1.57x, а собственный
+вариант медленнее встроенного, требует nightly-интринсиков и форка ring ради
+AES-CTR. Поэтому в основной крейт spike не интегрирован.
+
+На amd64 и arm64 GHASH считается аппаратно (PCLMULQDQ/PMULL), и software-
+реализация там не нужна. Полезность для этих платформ — только в политике
+выбора шифра и бенчмарках, а не в собственном GHASH.
+
 ### RustCrypto против ring
 
 Свободные функции `crypto::aead::seal_in_place` / `open_in_place`
@@ -90,3 +149,87 @@ cargo bench --bench hotpath --locked
 На слабом armv7-устройстве имеет смысл сначала `cargo build --all-targets
 --locked` (около 10 минут), а затем запускать бенчмарки с сокращёнными
 настройками из раздела «Стенд».
+
+## Автоматизация
+
+### GitHub Actions
+
+Workflow `.github/workflows/bench.yml` запускается вручную или по расписанию
+(еженедельно, понедельник 04:00 UTC) и гоняет `benches/hotpath.rs` на двух
+хостах:
+
+| Job | Раннер | Артефакт |
+|---|---|---|
+| `amd64` | `ubuntu-24.04` | `bench-amd64` |
+| `arm64` | `ubuntu-24.04-arm` | `bench-arm64` |
+
+Оба job-а собирают и публикуют `bench-summary.md` (Markdown-таблица с
+медианами и пропускной способностью) вместе с сырыми данными
+`target/criterion`. Для каждого хоста выполняются два прогона: с фичами по
+умолчанию и с фичей `parallel`; результаты `parallel` пишутся в отдельный
+каталог через `CRITERION_HOME`.
+
+Ручной запуск:
+
+```sh
+gh workflow run bench.yml
+gh run watch
+```
+
+После завершения артефакты скачиваются так:
+
+```sh
+gh run download --name bench-amd64
+gh run download --name bench-arm64
+```
+
+armv7 на публичных раннерах GitHub недоступен, поэтому он запускается
+отдельным скриптом (см. ниже).
+
+### armv7-стенд
+
+```sh
+./scripts/bench-armv7.sh
+```
+
+Скрипт синхронизирует исходники на устройство через `tar` поверх SSH
+(исключая `target`, `.git` и `spikes`), собирает `cargo build --all-targets
+--locked`, запускает `cargo bench --bench hotpath --locked` с настройками
+1s / 3s / 10, сохраняет лог в `$REMOTE_DIR/bench.log` и забирает
+`target/criterion` назад в `target/armv7-criterion`. Затем локально
+строится сводка `target/armv7-bench-summary.md`.
+
+Параметры задаются переменными окружения:
+
+```sh
+DEVICE=root@192.168.1.10 ./scripts/bench-armv7.sh
+FEATURES=parallel ./scripts/bench-armv7.sh
+REMOTE_DIR=/opt/umbravpn DEVICE=root@192.168.1.10 ./scripts/bench-armv7.sh
+```
+
+По умолчанию `DEVICE=root@172.16.42.1`, `REMOTE_DIR=/root/umbravpn`. Пароль
+не используется: нужен настроенный SSH-ключ с доступом на устройство.
+
+Сводку можно построить и вручную из готового каталога Criterion:
+
+```sh
+python3 scripts/bench-summary.py target/criterion
+python3 scripts/bench-summary.py target/armv7-criterion
+```
+
+### amd64 baseline
+
+Замеры на локальном amd64 (12 потоков), фичи по умолчанию, Criterion с
+настройками warm-up 1s / measurement 3s / sample 10:
+
+| Алгоритм | Операция | 1420 Б |
+|---|---|---:|
+| AES-256-GCM | seal | 3239 МБ/с |
+| AES-256-GCM | open | 3301 МБ/с |
+| ChaCha20-Poly1305 | seal | 1114 МБ/с |
+| ChaCha20-Poly1305 | open | 1752 МБ/с |
+
+В отличие от armv7, на amd64 с AES-NI AES-256-GCM быстрее
+ChaCha20-Poly1305: на seal — в 2.9 раза, на open — в 1.9 раза. Эти числа —
+ориентир для регрессий, а не гарантия: абсолютные значения зависят от
+конкретного раннера.

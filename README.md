@@ -55,6 +55,26 @@ let device = Device::new(DeviceConfig {
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Выбор шифра и параллелизм
+
+`Cipher::default()` — ChaCha20-Poly1305, как в WireGuard и AmneziaWG.
+Control plane может выбрать шифр по возможностям CPU:
+
+```rust
+use umbravpn::device::Cipher;
+
+let cipher = Cipher::preferred();
+```
+
+`preferred()` возвращает AES-256-GCM только на CPU с AES-NI + PCLMULQDQ или
+AES + PMULL; на armv7 и других CPU без AES-инструкций — ChaCha. Замеры и
+обоснование — в [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+
+Фича `parallel` (не входит в `default`) добавляет `Aead::seal_batch` и
+`Aead::open_batch`. Батч обрабатывается scoped-потоками без постоянного пула;
+на amd64/arm64 и при аппаратном AES путь остаётся последовательным. На
+armv7 это даёт ~2.2x для AES-256-GCM на батче 64 × 1420 Б.
+
 ## amneziawg-go
 
 Для сравнительных и interop-тестов используется внешний `amneziawg-go`.
@@ -85,7 +105,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 
 Фичи: `aes-ring` (AES-256-GCM через `ring`, по умолчанию), `ring-chacha`
 (ChaCha20-Poly1305 через `ring`, по умолчанию), `soft-aes` (программный
-`aes-gcm` для сборок без `ring`).
+`aes-gcm` для сборок без `ring`), `parallel` (батчевый AEAD на scoped-потоках,
+по умолчанию выключена).
 
 Требования: Rust 1.88+, Linux. Модули `transport` и `tun`
 поддерживают только Linux; на других платформах сборка завершается ошибкой с
