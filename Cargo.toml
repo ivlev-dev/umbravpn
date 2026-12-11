@@ -15,6 +15,7 @@ default = ["aes-ring", "ring-chacha"]
 aes-ring = ["dep:ring"]
 ring-chacha = ["dep:ring"]
 soft-aes = ["dep:aes-gcm"]
+parallel = []
 
 [package.metadata.docs.rs]
 all-features = true

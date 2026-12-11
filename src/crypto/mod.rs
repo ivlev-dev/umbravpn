@@ -9,6 +9,8 @@
 #![deny(missing_docs)]
 
 pub mod aead;
+#[cfg(feature = "parallel")]
+pub mod aead_parallel;
 pub mod blake2s;
 pub mod chacha20;
 mod key;

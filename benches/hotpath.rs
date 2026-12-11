@@ -128,12 +128,15 @@ fn bench_aead(c: &mut Criterion) {
 
 fn bench_transport_aead(c: &mut Criterion) {
     let key = fixed_key();
-    let mut algorithms: Vec<(&str, Algorithm)> =
-        vec![("chacha20poly1305", Algorithm::ChaCha20Poly1305)];
     #[cfg(any(feature = "aes-ring", feature = "soft-aes"))]
-    algorithms.push(("aes256gcm", Algorithm::Aes256Gcm));
+    let algorithms: &[(&str, Algorithm)] = &[
+        ("chacha20poly1305", Algorithm::ChaCha20Poly1305),
+        ("aes256gcm", Algorithm::Aes256Gcm),
+    ];
+    #[cfg(not(any(feature = "aes-ring", feature = "soft-aes")))]
+    let algorithms: &[(&str, Algorithm)] = &[("chacha20poly1305", Algorithm::ChaCha20Poly1305)];
 
-    for &(label, algorithm) in &algorithms {
+    for &(label, algorithm) in algorithms {
         let cipher = Aead::new_with(algorithm, &key);
 
         let mut group = c.benchmark_group(format!("transport_seal_{}", label));
@@ -594,6 +597,66 @@ fn bench_batch(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(feature = "parallel")]
+fn bench_parallel(c: &mut Criterion) {
+    use umbravpn::crypto::aead_parallel::BatchPacket;
+
+    let key = fixed_key();
+    let aad = b"aad";
+    let packet_size = 1420usize;
+    let packet_count = 64usize;
+    let total = packet_size * packet_count;
+    let plaintext = vec![0x5a; packet_size + TAG_LEN];
+
+    let algorithms: &[(&str, Algorithm)] = &[
+        ("chacha20poly1305", Algorithm::ChaCha20Poly1305),
+        #[cfg(any(feature = "aes-ring", feature = "soft-aes"))]
+        ("aes256gcm", Algorithm::Aes256Gcm),
+    ];
+
+    for &(label, algorithm) in algorithms {
+        let cipher = Aead::new_with(algorithm, &key);
+        let mut group = c.benchmark_group("parallel_seal_64x1420");
+        group.throughput(Throughput::Bytes(total as u64));
+
+        group.bench_function(format!("{}_serial", label), |b| {
+            b.iter_with_setup(
+                || vec![plaintext.clone(); packet_count],
+                |mut packets| {
+                    for (index, buffer) in packets.iter_mut().enumerate() {
+                        cipher.seal_in_place(index as u64, aad, buffer).unwrap();
+                    }
+                    black_box(&packets);
+                },
+            );
+        });
+
+        group.bench_function(format!("{}_parallel", label), |b| {
+            b.iter_with_setup(
+                || vec![plaintext.clone(); packet_count],
+                |mut buffers| {
+                    {
+                        let mut packets: Vec<BatchPacket<'_>> = buffers
+                            .iter_mut()
+                            .enumerate()
+                            .map(|(index, buffer)| BatchPacket {
+                                nonce: index as u64,
+                                buffer: buffer.as_mut_slice(),
+                            })
+                            .collect();
+                        cipher.seal_batch(&mut packets, aad).unwrap();
+                    }
+                    black_box(&buffers);
+                },
+            );
+        });
+        group.finish();
+    }
+}
+
+#[cfg(not(feature = "parallel"))]
+fn bench_parallel(_c: &mut Criterion) {}
+
 criterion_group!(
     benches,
     bench_aead,
@@ -603,6 +666,7 @@ criterion_group!(
     bench_obf,
     bench_gso,
     bench_incoming,
-    bench_batch
+    bench_batch,
+    bench_parallel
 );
 criterion_main!(benches);
