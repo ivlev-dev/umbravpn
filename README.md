@@ -81,6 +81,8 @@ cargo test --doc --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 ```
 
+Замеры на armv7-стенде: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+
 Фичи: `aes-ring` (AES-256-GCM через `ring`, по умолчанию), `ring-chacha`
 (ChaCha20-Poly1305 через `ring`, по умолчанию), `soft-aes` (программный
 `aes-gcm` для сборок без `ring`).
