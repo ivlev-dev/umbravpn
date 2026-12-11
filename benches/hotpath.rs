@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
+use umbravpn::crypto::aead::{Aead, Algorithm};
 use umbravpn::crypto::{aead, blake2s, Key, PrivateKey, KEY_LEN};
 use umbravpn::device::{
     AllowedIp, DatagramSink, Device, DeviceConfig, IncomingMeta, IoContext, PacketIo, Peer,
@@ -123,6 +124,50 @@ fn bench_aead(c: &mut Criterion) {
         });
     }
     group.finish();
+}
+
+fn bench_transport_aead(c: &mut Criterion) {
+    let key = fixed_key();
+    let mut algorithms: Vec<(&str, Algorithm)> =
+        vec![("chacha20poly1305", Algorithm::ChaCha20Poly1305)];
+    #[cfg(any(feature = "aes-ring", feature = "soft-aes"))]
+    algorithms.push(("aes256gcm", Algorithm::Aes256Gcm));
+
+    for &(label, algorithm) in &algorithms {
+        let cipher = Aead::new_with(algorithm, &key);
+
+        let mut group = c.benchmark_group(format!("transport_seal_{}", label));
+        for &size in &[64usize, 1420, 8192] {
+            group.throughput(Throughput::Bytes(size as u64));
+            group.bench_with_input(BenchmarkId::from_parameter(size), &size, |b, &size| {
+                let mut buf = vec![0u8; size + TAG_LEN];
+                buf[..size].fill(0x5a);
+                b.iter(|| {
+                    buf[..size].fill(0x5a);
+                    cipher.seal_in_place(1, &[], &mut buf).unwrap();
+                    black_box(&buf);
+                });
+            });
+        }
+        group.finish();
+
+        let mut group = c.benchmark_group(format!("transport_open_{}", label));
+        for &size in &[64usize, 1420, 8192] {
+            group.throughput(Throughput::Bytes(size as u64));
+            let mut sealed = vec![0u8; size + TAG_LEN];
+            sealed[..size].fill(0x5a);
+            cipher.seal_in_place(1, &[], &mut sealed).unwrap();
+            group.bench_with_input(BenchmarkId::from_parameter(size), &size, |b, _| {
+                let mut buf = vec![0u8; sealed.len()];
+                b.iter(|| {
+                    buf.copy_from_slice(&sealed);
+                    let plaintext = cipher.open_in_place(1, &[], &mut buf).unwrap();
+                    black_box(plaintext);
+                });
+            });
+        }
+        group.finish();
+    }
 }
 
 fn bench_blake2s(c: &mut Criterion) {
@@ -552,6 +597,7 @@ fn bench_batch(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_aead,
+    bench_transport_aead,
     bench_blake2s,
     bench_x25519,
     bench_obf,
