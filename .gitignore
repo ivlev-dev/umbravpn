@@ -3,5 +3,7 @@ dist/
 *.rs.bk
 *.swp
 .DS_Store
+__pycache__/
+*.pyc
 .idea/
 .vscode/
