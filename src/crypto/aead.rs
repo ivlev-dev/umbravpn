@@ -53,6 +53,34 @@ pub enum Error {
     Unsupported,
 }
 
+/// Returns whether AES-256-GCM can use CPU instructions on this host.
+///
+/// The result is `false` without the `aes-ring` backend and on CPUs without
+/// AES and carry-less multiplication support, including all 32-bit ARM chips.
+#[must_use]
+pub(crate) fn aes_hardware_accelerated() -> bool {
+    #[cfg(feature = "aes-ring")]
+    {
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            std::is_x86_feature_detected!("aes") && std::is_x86_feature_detected!("pclmulqdq")
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            std::arch::is_aarch64_feature_detected!("aes")
+                && std::arch::is_aarch64_feature_detected!("pmull")
+        }
+        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            false
+        }
+    }
+    #[cfg(not(feature = "aes-ring"))]
+    {
+        false
+    }
+}
+
 /// Builds the WireGuard AEAD nonce for `counter`.
 #[must_use]
 pub fn nonce(counter: u64) -> [u8; NONCE_LEN] {
