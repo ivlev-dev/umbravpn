@@ -1,0 +1,16 @@
+[package]
+name = "ghash-armv7-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Research spike: GHASH acceleration for AES-256-GCM on ARMv7 with NEON"
+
+[[bin]]
+name = "ghash-armv7-spike"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
